@@ -2,12 +2,12 @@
  * Conveyor for the Hermes desktop app.
  *
  * A "Conveyor" page in the sidebar with one button per flow. Clicking a button
- * sends `/conveyor <request>` to the focused chat, where the conveyor skill runs
- * it. The skill stays the only source of the flow rules; this plugin only
- * builds the request text.
+ * sends `/conveyor <request>` to the focused chat, where a `conveyor` skill runs
+ * it. The skill is the only source of the flow rules; this plugin only builds
+ * the request text.
  *
- * Layout follows the Conveyor diagram: six steps in a lane, read-only helpers
- * below, global rules at the bottom. Colours come from the theme where possible.
+ * Layout: six steps in a lane, read-only helpers below. Colours come from the
+ * theme where possible.
  */
 
 import { ROUTES_AREA, SIDEBAR_NAV_AREA, host, useValue } from '@hermes/plugin-sdk'
@@ -15,79 +15,72 @@ import { useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'conveyor'
+const COMMAND = '/conveyor'
 
-const KEY_RE = /^[A-Za-z]{2,}-\d+$/
+const KEY_RE = /^[A-Za-z][A-Za-z0-9]+-\d+$/
 const PR_URL_RE = /github\.com\/[^/]+\/[^/]+\/pull\/\d+/
 const PR_NUM_RE = /^#?\d+$/
 
 // `{t}` is replaced with the target typed above. Actions without `{t}` need no target.
+// `write: true` marks actions that change external state (tickets, PRs, chat).
 const STEPS = [
   {
     tag: 'No code',
-    title: '1 · Refinement',
+    title: '1 · Refine',
     color: '#7c3aed',
-    body: 'Read the card, check if it is already fixed, map the repos. Writes the analysis to Jira.',
+    body: 'Analyse a ticket: is it already done, which repos are affected, what is still open. No code changes.',
     actions: [{ label: 'Refine', req: 'refine {t}' }],
   },
   {
     tag: 'Code',
-    title: '2 · Dev',
+    title: '2 · Implement',
     color: '#2563eb',
-    body: 'Branch from main, minimal change, lint, build and tests as CI. Leaves changes uncommitted.',
+    body: 'Make the change on a feature branch and run the checks. Leaves changes uncommitted.',
     actions: [{ label: 'Implement', req: 'implement {t}' }],
   },
   {
     tag: 'Ship',
-    title: '3 · PR',
+    title: '3 · Open PR',
     color: '#0f9d8a',
-    body: 'Commit and open the PR into main. Jira comment, then Aguardando Code Review.',
+    body: 'Commit and open the pull request. The extra options also open PRs for deploy branches.',
     actions: [
-      { label: 'Open PR', req: 'open PR {t}' },
-      { label: 'Open PR + dev', req: 'open PR {t} dev' },
-      { label: 'Open PR + hom', req: 'open PR {t} hom' },
-      { label: 'Open PR + all', req: 'open PR {t} all' },
+      { label: 'Open PR', req: 'open PR {t}', write: true },
+      { label: 'Open PR + dev', req: 'open PR {t} dev', write: true },
+      { label: 'Open PR + hom', req: 'open PR {t} hom', write: true },
+      { label: 'Open PR + all', req: 'open PR {t} all', write: true },
     ],
   },
   {
     tag: 'Gate',
     title: '4 · Review',
     color: '#c27803',
-    body: 'Diff by file class. Posts only Blocker and Major findings that pass the Tech Lead filter.',
+    body: 'Review a PR by severity. Post only the blocking findings. Address review fixes the findings.',
     actions: [
-      { label: 'Review PR', req: 'review PR {t}' },
-      { label: 'Address review', req: 'address-review {t}' },
+      { label: 'Review PR', req: 'review PR {t}', write: true },
+      { label: 'Address review', req: 'address-review {t}', write: true },
     ],
   },
   {
     tag: 'Validate',
     title: '5 · QA',
     color: '#4f46e5',
-    body: 'Acceptance criteria on the deploy environment, with an MP4 recording attached to Jira.',
+    body: 'Check the acceptance criteria in a running environment and record the evidence.',
     actions: [{ label: 'QA', req: 'test {t}' }],
   },
   {
     tag: 'Stop here',
     title: '6 · Hand-off',
     color: '#6b7280',
-    body: 'Report the state. Aguardando Testes only when you ask. Production is never the agent.',
+    body: 'Report the state. Moving the ticket to review is a write action.',
     actions: [{ label: 'Move to code review', req: 'move {t} to code review', write: true }],
   },
 ]
 
 const HELPERS = [
-  { tag: 'Read-only · inside refinement', title: 'Verify', body: 'Checks each claim against the code, cites file:line.', actions: [{ label: 'Verify', req: 'verify {t}' }] },
-  { tag: 'Read-only', title: 'Estimate', body: 'Story points, anchored on scored POC cards. Writes nothing.', actions: [{ label: 'Estimate', req: 'estimate {t}' }] },
-  { tag: 'Sub-step of dev', title: 'Check', body: 'Self-review of the current branch, no new code.', actions: [{ label: 'Check branch', req: 'check' }] },
-  { tag: 'Slack', title: 'Notify', body: 'Posts the PR list to #notificações-poc in a fixed format.', actions: [{ label: 'Notify', req: 'notify {t}', write: true }] },
-]
-
-const RULES = [
-  'Writes only to MedCof-Tech repos on the writable list.',
-  'Never push to dev, hom or main. PRs only. Branches flow main → hom → dev.',
-  'Never move a card to production. Aguardando Testes only on explicit ask.',
-  'A "don\'t move the card" or "don\'t post" in your request overrides every Jira and Slack step.',
-  'Repo AGENTS.md, CLAUDE.md and .cursor/rules beat the skill.',
-  'Technical decisions go to the developer. Product decisions go to the PO.',
+  { tag: 'Read-only', title: 'Verify', body: 'Checks each claim in a draft against the code, citing file and line.', actions: [{ label: 'Verify', req: 'verify {t}' }] },
+  { tag: 'Read-only', title: 'Estimate', body: 'Suggests story points. Writes nothing.', actions: [{ label: 'Estimate', req: 'estimate {t}' }] },
+  { tag: 'Sub-step of implement', title: 'Check', body: 'Self-review of the current branch. No new code.', actions: [{ label: 'Check branch', req: 'check' }] },
+  { tag: 'Chat', title: 'Notify', body: 'Posts the PR list to the team channel.', actions: [{ label: 'Notify', req: 'notify {t}', write: true }] },
 ]
 
 const S = {
@@ -105,7 +98,6 @@ const S = {
   body: { fontSize: '12px', lineHeight: 1.45, color: 'var(--ui-text-tertiary)' },
   btn: { width: '100%', textAlign: 'left', padding: '6px 9px', borderRadius: '6px', border: '1px solid var(--ui-stroke-secondary)', background: 'transparent', color: 'inherit', fontSize: '12px', cursor: 'pointer' },
   btnWrite: { borderStyle: 'dashed' },
-  rules: { margin: 0, paddingLeft: '18px', lineHeight: 1.7, fontSize: '12px', color: 'var(--ui-text-tertiary)' },
   status: { fontSize: '12px', color: 'var(--ui-text-tertiary)' },
 }
 
@@ -131,7 +123,7 @@ async function sendToChat(text) {
 function ActionButton({ action, color, onRun }) {
   return jsx('button', {
     type: 'button',
-    title: `/conveyor ${action.req}`,
+    title: `${COMMAND} ${action.req}`,
     onClick: () => onRun(action),
     style: { ...S.btn, ...(action.write ? S.btnWrite : {}), borderColor: action.write ? color : undefined },
     children: action.label,
@@ -163,13 +155,13 @@ function ConveyorPage() {
     if (action.req.includes('{t}')) {
       const t = target.trim()
       if (!validTarget(t)) {
-        setError('Enter a Jira key (POC-123), a PR URL, or a PR number.')
+        setError('Enter a ticket key (ABC-123), a PR URL, or a PR number.')
         return
       }
       text = action.req.replace('{t}', t)
     }
     setError('')
-    sendToChat(`/conveyor ${text}`)
+    sendToChat(`${COMMAND} ${text}`)
   }
 
   return jsxs('div', {
@@ -178,7 +170,7 @@ function ConveyorPage() {
       jsxs('div', {
         children: [
           jsx('h1', { style: S.title, children: 'Conveyor' }),
-          jsx('div', { style: S.sub, children: 'One request, one flow, each with defined exits.' }),
+          jsx('div', { style: S.sub, children: 'One request, one flow, each with defined exits. Dashed buttons change external state.' }),
         ],
       }),
 
@@ -187,7 +179,7 @@ function ConveyorPage() {
           jsx('div', { style: S.label, children: 'Target' }),
           jsx('input', {
             value: target,
-            placeholder: 'POC-1203, a PR URL, or a PR number',
+            placeholder: 'ABC-123, a PR URL, or a PR number',
             onChange: e => setTarget(e.target.value),
             style: S.input,
           }),
@@ -216,13 +208,6 @@ function ConveyorPage() {
             style: S.lane,
             children: HELPERS.map(h => jsx(Card, { key: h.title, ...h, color: '#64748b', dashed: true, onRun: run })),
           }),
-        ],
-      }),
-
-      jsxs('div', {
-        children: [
-          jsx('div', { style: S.label, children: 'Global rules' }),
-          jsx('ul', { style: S.rules, children: RULES.map(r => jsx('li', { key: r, children: r })) }),
         ],
       }),
     ],

@@ -6,7 +6,7 @@ Plugins for the [Hermes Agent](https://hermes-agent.nousresearch.com) desktop ap
 | --- | --- | --- |
 | [hermes-claude-usage-statusbar](#hermes-claude-usage-statusbar) | Claude plan usage ring in the status bar, with a usage panel | Claude subscription via Claude Code |
 | [hermes-token-band](#hermes-token-band) | Token Optimizer band under the chat: quality grade, context fill, cache clock | The `token-optimizer` plugin |
-| [hermes-conveyor](#hermes-conveyor) | Conveyor page in the sidebar: one button per flow, sent to the focused chat | The `conveyor` skill (MedCof workflow) |
+| [hermes-conveyor](#hermes-conveyor) | Conveyor page in the sidebar: one button per flow, sent to the focused chat | A skill that handles `/conveyor <request>` |
 
 Desktop plugins load from `~/.hermes/desktop-plugins/<id>/`. After installing one, press ⌘K in the app and run **Reload desktop plugins**.
 
@@ -36,9 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/b-coimbra/hermes-plugins/main/herme
 
 ## hermes-conveyor
 
-![The Conveyor page in the Hermes desktop app](hermes-conveyor/docs/screenshot.png)
-
-A Conveyor page in the sidebar with one button per flow (refine, implement, open PR, review, QA, hand-off, verify, estimate, notify). Each click sends the request to the focused chat, where the `conveyor` skill runs it. Needs that skill, which is written for MedCof's Jira, Slack and GitHub setup.
+A Conveyor page in the sidebar with one button per flow (refine, implement, open PR, review, QA, hand-off, verify, estimate, notify). Each click sends `/conveyor <request>` to the focused chat. Needs a skill that handles that command; the flow list is plain data at the top of `plugin.js`.
 
 ```bash
 mkdir -p ~/.hermes/desktop-plugins/conveyor && curl -fsSL https://raw.githubusercontent.com/b-coimbra/hermes-plugins/main/hermes-conveyor/desktop/plugin.js -o ~/.hermes/desktop-plugins/conveyor/plugin.js

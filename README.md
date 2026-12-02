@@ -36,6 +36,8 @@ curl -fsSL https://raw.githubusercontent.com/b-coimbra/hermes-plugins/main/herme
 
 ## hermes-conveyor
 
+![The Conveyor page in the Hermes desktop app](hermes-conveyor/docs/screenshot.png)
+
 A Conveyor page in the sidebar with one button per flow (refine, implement, open PR, review, QA, hand-off, verify, estimate, notify). Each tab has its own chat, and each click sends `/conveyor <request>` to that chat. Needs a skill that handles that command; the flow list is plain data at the top of `plugin.js`.
 
 ```bash

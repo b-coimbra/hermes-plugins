@@ -2,6 +2,8 @@
 
 A Conveyor page for the Hermes desktop app. The sidebar gets a **Conveyor** row, and the page has one button per flow: refine, implement, open PR (main, dev, hom or all), review, address review, QA, hand-off, verify, estimate, check and notify.
 
+![The Conveyor page in the Hermes desktop app](docs/screenshot.png)
+
 Clicking a button sends `/conveyor <request>` to the chat of the active tab. The `conveyor` skill runs the flow. The plugin only builds the request, so the flow rules live in one place: the skill.
 
 ## Requirements

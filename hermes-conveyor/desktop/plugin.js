@@ -15,7 +15,7 @@
  * the chat's own model does not change.
  */
 
-import { Codicon, ROUTES_AREA, SIDEBAR_NAV_AREA, host } from '@hermes/plugin-sdk'
+import { Codicon, ROUTES_AREA, SIDEBAR_NAV_AREA, host, useValue } from '@hermes/plugin-sdk'
 import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
@@ -129,6 +129,27 @@ const S = {
   tabHead: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--ui-stroke-secondary)' },
   addForm: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '8px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--ui-stroke-secondary)' },
 }
+
+// Running state: the card and the tab pulse while the tab's chat is mid-turn.
+const CSS = `
+@keyframes conveyor-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--conveyor-glow); }
+  50% { box-shadow: 0 0 14px 2px var(--conveyor-glow); }
+}
+.conveyor-running {
+  outline: 1px solid var(--conveyor-glow);
+  outline-offset: 2px;
+  animation: conveyor-pulse 1.6s ease-in-out infinite;
+}
+@keyframes conveyor-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.conveyor-running-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: #22c55e; animation: conveyor-blink 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .conveyor-running, .conveyor-running-dot { animation: none; }
+}
+`
 
 function validTarget(t) {
   return KEY_RE.test(t) || PR_URL_RE.test(t) || PR_NUM_RE.test(t)
@@ -271,10 +292,16 @@ function ActionButton({ action, color, onRun }) {
   })
 }
 
-function Card({ step, cfg, open, onToggle, onConfig, providersState, onRun, dashed }) {
+function Card({ step, cfg, open, onToggle, onConfig, providersState, onRun, dashed, running }) {
   const { tag, title, body, color, actions } = step
   return jsxs('div', {
-    style: { ...S.card, ...(dashed ? S.cardDashed : {}), borderLeft: `3px solid ${color}` },
+    className: running ? 'conveyor-running' : undefined,
+    style: {
+      ...S.card,
+      ...(dashed ? S.cardDashed : {}),
+      borderLeft: `3px solid ${color}`,
+      '--conveyor-glow': `${color}99`,
+    },
     children: [
       jsxs('div', {
         style: S.head,
@@ -316,33 +343,47 @@ function Card({ step, cfg, open, onToggle, onConfig, providersState, onRun, dash
   })
 }
 
-function TabBar({ tabs, activeId, onSelect, onClose, onAdd, adding }) {
+function TabBar({ tabs, activeId, busy, onSelect, onClose, onChat, onAdd, adding }) {
   return jsxs('div', {
     style: S.tabBar,
     children: [
-      ...tabs.map(t => jsxs('div', {
-        key: t.id,
-        style: { ...S.tab, ...(t.id === activeId ? S.tabActive : {}) },
-        children: [
-          jsxs('button', {
-            type: 'button',
-            onClick: () => onSelect(t.id),
-            style: S.tabLabel,
-            children: [
-              t.label,
-              t.kind === 'review' ? jsx('span', { style: S.badge, children: 'review' }) : null,
-            ],
-          }),
-          jsx('button', {
-            type: 'button',
-            title: 'Close tab (the chat is kept)',
-            'aria-label': 'Close tab',
-            onClick: () => onClose(t.id),
-            style: S.tabClose,
-            children: jsx(Codicon, { name: 'close', size: '0.75rem' }),
-          }),
-        ],
-      })),
+      ...tabs.map(t => {
+        const running = !!(t.sessionId && busy[t.sessionId])
+        return jsxs('div', {
+          key: t.id,
+          style: { ...S.tab, ...(t.id === activeId ? S.tabActive : {}) },
+          children: [
+            jsxs('button', {
+              type: 'button',
+              onClick: () => onSelect(t.id),
+              style: S.tabLabel,
+              children: [
+                running ? jsx('span', { className: 'conveyor-running-dot', title: 'Running' }) : null,
+                t.label,
+                t.kind === 'review' ? jsx('span', { style: S.badge, children: 'review' }) : null,
+              ],
+            }),
+            t.storedId
+              ? jsx('button', {
+                  type: 'button',
+                  title: "Go to this tab's chat",
+                  'aria-label': 'Go to chat',
+                  onClick: () => onChat(t),
+                  style: S.tabClose,
+                  children: jsx(Codicon, { name: 'comment-discussion', size: '0.8rem' }),
+                })
+              : null,
+            jsx('button', {
+              type: 'button',
+              title: 'Close tab (the chat is kept)',
+              'aria-label': 'Close tab',
+              onClick: () => onClose(t.id),
+              style: S.tabClose,
+              children: jsx(Codicon, { name: 'close', size: '0.75rem' }),
+            }),
+          ],
+        })
+      }),
       adding ? null : jsx('button', { type: 'button', onClick: onAdd, style: S.tabAdd, children: '+ Tab' }),
     ],
   })
@@ -403,8 +444,10 @@ function AddTabForm({ onSubmit, onCancel }) {
   })
 }
 
-function TabHeader({ tab, onOpenChat, onNewChat }) {
-  const status = tab.sessionId ? 'Chat ready.' : 'No chat yet. The first flow creates one.'
+function TabHeader({ tab, running, onOpenChat, onNewChat }) {
+  const status = running
+    ? `Running: ${tab.lastLabel ?? 'flow'}…`
+    : tab.sessionId ? 'Chat ready.' : 'Creating chat…'
   return jsxs('div', {
     style: { ...S.tabHead, borderLeft: `3px solid ${tab.kind === 'review' ? '#c27803' : '#2563eb'}` },
     children: [
@@ -431,6 +474,7 @@ function ConveyorPage() {
     return out
   })
   const providersState = useProviders(openKey !== null)
+  const busy = useValue(host.state.busyBySession) ?? {}
 
   // Persist tabs and the active tab whenever they change.
   useEffect(() => { if (CTX) CTX.storage.set('tabs', tabs) }, [tabs])
@@ -445,12 +489,18 @@ function ConveyorPage() {
     saveConfig(key, next)
   }
 
-  const addTab = ({ target, kind, cwd }) => {
+  // A new tab gets its chat right away, so "Go to chat" works before the first flow.
+  const addTab = async ({ target, kind, cwd }) => {
     const tab = { id: String(Date.now()), label: tabLabel(target), target, kind, cwd: cwd || undefined }
     setTabs(prev => [...prev, tab])
     setActiveId(tab.id)
     setAdding(false)
     setError('')
+    try {
+      updateTab(await createChat(tab))
+    } catch (err) {
+      setError(`Tab added, but its chat could not be created: ${err?.message ?? err}. The first flow will try again.`)
+    }
   }
 
   const closeTab = id => {
@@ -477,14 +527,18 @@ function ConveyorPage() {
     const base = tab.kind === 'review' && action.reviewReq ? action.reviewReq : action.req
     const text = `${COMMAND} ${base.replace('{t}', tab.target)}`
     setError('')
-    runFlow(tab, text, configs[stepKey])
+    const next = { ...tab, lastStep: stepKey, lastLabel: action.label }
+    updateTab(next)
+    runFlow(next, text, configs[stepKey])
   }
 
   const openChat = tab => host.navigate('/' + encodeURIComponent(tab.storedId))
+  const goToChat = tab => openChat(tab)
   const newChat = tab => updateTab({ ...tab, sessionId: undefined, storedId: undefined })
 
   const cardFor = (tab, step, dashed) => jsx(Card, {
     key: step.key,
+    running: !!(tab.sessionId && busy[tab.sessionId] && tab.lastStep === step.key),
     step,
     cfg: configs[step.key] ?? {},
     open: openKey === step.key,
@@ -498,6 +552,7 @@ function ConveyorPage() {
   return jsxs('div', {
     style: S.page,
     children: [
+      jsx('style', { children: CSS }),
       jsxs('div', {
         children: [
           jsx('h1', { style: S.title, children: 'Conveyor' }),
@@ -508,6 +563,8 @@ function ConveyorPage() {
       jsx(TabBar, {
         tabs,
         activeId,
+        busy,
+        onChat: goToChat,
         onSelect: setActiveId,
         onClose: closeTab,
         onAdd: () => setAdding(true),
@@ -522,7 +579,12 @@ function ConveyorPage() {
         ? jsxs('div', {
             style: { display: 'flex', flexDirection: 'column', gap: '18px' },
             children: [
-              jsx(TabHeader, { tab: active, onOpenChat: () => openChat(active), onNewChat: () => newChat(active) }),
+              jsx(TabHeader, {
+                tab: active,
+                running: !!(active.sessionId && busy[active.sessionId]),
+                onOpenChat: () => openChat(active),
+                onNewChat: () => newChat(active),
+              }),
               jsxs('div', {
                 children: [
                   jsx('div', { style: S.label, children: 'Main path' }),

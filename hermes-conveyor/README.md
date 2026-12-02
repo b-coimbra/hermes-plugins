@@ -19,9 +19,10 @@ Then in the app press ⌘K and run **Reload desktop plugins**.
 
 ## Use
 
-1. Open a chat. Flows run in the focused chat, so the plugin asks you to open one if none is focused.
-2. Type a target: a ticket key (`ABC-123`), a PR URL, or a PR number. Helpers without a target (Check) need none.
-3. Click the flow.
+1. Click **+ Tab**. Give it a ticket key (`ABC-123`), a PR URL, or a PR number.
+2. Pick the type: **My work** offers every flow. **Teammate's PR (read-only)** offers only Review, Verify and Estimate, and the review asks the skill not to post comments. Whether the skill honours that is up to the skill.
+3. Optionally give a working directory, such as a git worktree path. The tab's chat opens there, so two tabs in the same repo don't share a checkout.
+4. Click a flow. The first click creates the tab's chat, titled with the target. Each tab keeps its own chat. Closing a tab keeps its chat, and **Open chat** takes you to it.
 
 Write flows (PR, review, address review, move to code review, notify) keep the skill's own rules. One click sends the request; the skill still applies its gates.
 

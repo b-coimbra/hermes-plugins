@@ -1,0 +1,5 @@
+name: token-optimizer-band
+version: "0.1.0"
+description: "Desktop status band for the Token Optimizer plugin: quality grade, context fill, cache clock, dashboard. Needs the token-optimizer plugin."
+author: b-coimbra
+requires_env: []

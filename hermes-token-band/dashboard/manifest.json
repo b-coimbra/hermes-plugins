@@ -1,0 +1,7 @@
+{
+  "name": "token-optimizer-band",
+  "label": "Token Optimizer band",
+  "version": "0.1.0",
+  "description": "Backend for the Token Optimizer status band in the Hermes desktop app: quality grade, context fill, cache clock, dashboard.",
+  "api": "plugin_api.py"
+}

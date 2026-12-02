@@ -25,6 +25,10 @@ Then in the app press ⌘K and run **Reload desktop plugins**.
 
 Write flows (PR, review, address review, move to code review, notify) keep the skill's own rules. One click sends the request; the skill still applies its gates.
 
+## Models per step
+
+Each card has a gear icon. It opens the provider, model and reasoning level for that step. Leave them on "Chat's model" to use the chat's own model. The choice is saved in the plugin's storage and applies only to that step's requests, through `prompt.submit`'s `model_override`. The chat's model does not change.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
